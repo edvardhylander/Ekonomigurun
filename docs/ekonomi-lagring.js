@@ -114,6 +114,15 @@ export async function lasMoln(gh, losen) {
   return { kuvert, data: normalisera(await dekryptera(kuvert, losen)) };
 }
 
+// Läs den krypterade filen direkt från hemsidan. Det fungerar utan GitHub-nyckel, eftersom filen är krypterad;
+// lösenfrasen behövs fortfarande för att öppna den. (Att spara kräver nyckeln.)
+export async function lasPublik() {
+  const svar = await fetch(`data/ekonomi.krypterad.json?t=${Date.now()}`, { cache: 'no-store' });
+  if (svar.status === 404) return null;
+  if (!svar.ok) throw new Error(`HTTP ${svar.status}`);
+  return svar.json();
+}
+
 export async function finnsIMoln(gh) {
   try { await gh.anrop(`/contents/${EKONOMI_FIL}`); return true; } catch (e) { if (e.status === 404) return false; throw e; }
 }

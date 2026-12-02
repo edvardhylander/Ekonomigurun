@@ -3,7 +3,7 @@ import { tal } from './engine.js';
 import { gh, lager } from './github.js';
 import { el, linjediagram, legend, staplarVertikala } from './diagram.js';
 import * as B from './ekonomi-berakning.js';
-import { tomEkonomi, normalisera, nyttId, lokal, lasMoln, finnsIMoln, sparaMoln, tillampaKo } from './ekonomi-lagring.js';
+import { tomEkonomi, normalisera, nyttId, lokal, lasMoln, finnsIMoln, sparaMoln, tillampaKo, lasPublik, dekryptera } from './ekonomi-lagring.js';
 
 // ---------- Format ----------
 const avrunda = (v) => (Math.abs(v) < 0.5 ? 0 : Math.round(v));
@@ -83,6 +83,7 @@ function notis(text, angra = null) {
 $('notisAngra').addEventListener('click', () => { if (t.angra) t.angra(); t.angra = null; $('notis').style.display = 'none'; });
 
 function andra(fn, { meddelande = null, angraBar = false } = {}) {
+  if (t.lage === 'lasbar') { lasbarInfo(); return; }
   const fore = JSON.stringify(t.data);
   fn(t.data);
   t.data.uppdaterad = new Date().toISOString();
@@ -116,6 +117,7 @@ async function synka() {
 }
 function uppdateraSynkstatus() {
   if (t.lage === 'synk') satSynk('Synkad', 'ok');
+  else if (t.lage === 'lasbar') satSynk('Bara läsning', 'sparar');
   else if (t.lage === 'last') satSynk('Låst', 'fel');
   else satSynk('På den här enheten');
 }
@@ -135,7 +137,22 @@ async function starta() {
   rendera();
   uppdateraSynkstatus();
   laddaGuldbotHistorik();
-  if (!gh.aktiv()) { const n = slaIhopKo(); if (n) andra(() => {}, { meddelande: `${n} affärer från Guldbot har lagts till.` }); return; }
+  if (!gh.aktiv()) {
+    // Utan nyckel: finns krypterade uppgifter på hemsidan kan de öppnas med lösenfrasen (bara läsning).
+    const tomt = !harNagot();
+    if (tomt) $('vyer').hidden = true;
+    let kuvert = null;
+    try { kuvert = await lasPublik(); } catch { /* ingen anslutning */ }
+    $('vyer').hidden = false;
+    if (kuvert) {
+      t.publikKuvert = kuvert;
+      const losen = lokal.losen();
+      if (losen) await lasUppPublik(losen, lokal.komIhag(), true); else visaLast();
+      return;
+    }
+    const n = slaIhopKo(); if (n) andra(() => {}, { meddelande: `${n} affärer från Guldbot har lagts till.` });
+    return;
+  }
   let finns = false;
   try { finns = await finnsIMoln(gh); } catch (e) { visaMeddelande(`Kunde inte nå GitHub: ${e.message}. Visar uppgifterna på den här enheten.`, 'fel'); return; }
   if (!finns) {
@@ -179,7 +196,33 @@ async function lasUpp(losen, komIhag, tyst = false) {
     visaLast();
   }
 }
-$('lasuppForm').addEventListener('submit', (e) => { e.preventDefault(); visaMeddelande(''); lasUpp($('lasuppLosen').value, $('lasuppKomIhag').checked); });
+async function lasUppPublik(losen, komIhag, tyst = false) {
+  satSynk('Låser upp …', 'sparar');
+  try {
+    t.data = normalisera(await dekryptera(t.publikKuvert, losen));
+    t.losen = losen;
+    lokal.sparaLosen(losen, komIhag);
+    t.lage = 'lasbar';
+    $('lasupp').hidden = true; $('vyer').hidden = false;
+    uppdateraSynkstatus();
+    visaMeddelande('Du ser uppgifterna som är sparade krypterat i ditt repo. För att lägga till och ändra från den här enheten behöver den GitHub-nyckeln (Marknader → Inställningar).', 'info');
+    rendera();
+  } catch (e) {
+    if (!tyst) visaMeddelande(e.message === 'Fel lösenfras.' ? 'Fel lösenfras. Försök igen.' : `Kunde inte låsa upp: ${e.message}`, 'fel');
+    lokal.glomLosen();
+    visaLast();
+  }
+}
+function lasbarInfo() {
+  oppnaArk(el('h2', { text: 'Bara läsning på den här enheten' }),
+    el('p', { class: 'sek', text: 'För att lägga till och ändra härifrån behöver enheten din GitHub-nyckel. Öppna Marknader → Inställningar och klistra in samma nyckel som på datorn. Då sparas ändringarna krypterat och syns på alla dina enheter.' }),
+    el('div', { class: 'arkknappar' }, el('span'), el('div', { class: 'hoger' }, knapp('Stäng', () => $('ark').close()), el('a', { class: 'knapp huvud', href: 'index.html', text: 'Till Marknader' }))));
+}
+$('lasuppForm').addEventListener('submit', (e) => {
+  e.preventDefault(); visaMeddelande('');
+  if (!gh.aktiv() && t.publikKuvert) lasUppPublik($('lasuppLosen').value, $('lasuppKomIhag').checked);
+  else lasUpp($('lasuppLosen').value, $('lasuppKomIhag').checked);
+});
 
 async function laddaGuldbotHistorik() {
   try {
@@ -275,7 +318,8 @@ function vyOversikt(vy) {
       el('p', { style: 'font-size:26px; font-weight:800; letter-spacing:-0.02em; line-height:1.15; max-width:24ch', text: 'Få koll på vad som kommer in, vad som går ut och vad som växer.' }),
       el('div', { class: 'knapprad' },
         knapp('Planera inkomster och utgifter', () => postForm(), 'knapp'),
-        knapp('Testa med exempeldata', fyllExempel, 'knapp'))));
+        knapp('Testa med exempeldata', fyllExempel, 'knapp')),
+      el('p', { style: 'font-size:14px; color:color-mix(in srgb, #f1f7f3 78%, transparent); max-width:46ch', text: 'Har du redan lagt in allt på en annan enhet? Slå på krypterad synk där under Inställningar, så öppnar du det här med samma lösenfras.' })));
     vy.append(sektion('Kom igång', null, el('div', { class: 'lista panel tat' },
       ...[['Lägg in din budget', 'Lön, bidrag, hyra och andra inkomster och utgifter – en gång eller varje månad.', () => postForm()],
         ['Lägg till dina konton', 'Buffert, långsiktigt sparande och tradingkapital med dagens värde.', () => kontoForm()],
@@ -875,7 +919,8 @@ function vyTips(vy) {
 function vyInstallningar(vy) {
   const I = inst();
   let text; const knappar = [];
-  if (!gh.aktiv()) { text = 'Uppgifterna sparas bara i den här webbläsaren. Lägg in din GitHub-nyckel på marknadssidan (Inställningar) för att kunna synka krypterat mellan dina enheter.'; knappar.push(el('a', { class: 'knapp', href: 'index.html', text: 'Till marknadssidan' })); }
+  if (t.lage === 'lasbar') { text = 'Du ser uppgifterna som är sparade krypterat i repot, men den här enheten kan inte spara ändringar. Lägg in din GitHub-nyckel på marknadssidan (Inställningar) så kan du ändra härifrån också.'; knappar.push(el('a', { class: 'knapp huvud', href: 'index.html', text: 'Till marknadssidan' }), knapp('Lås på den här enheten', () => { lokal.glomLosen(); t.losen = ''; t.data = tomEkonomi(); visaLast(); })); }
+  else if (!gh.aktiv()) { text = 'Uppgifterna sparas bara i den här webbläsaren. Lägg in din GitHub-nyckel på marknadssidan (Inställningar) för att kunna synka krypterat mellan dina enheter.'; knappar.push(el('a', { class: 'knapp', href: 'index.html', text: 'Till marknadssidan' })); }
   else if (t.lage === 'kan-synka') { text = 'Uppgifterna sparas bara i den här webbläsaren. Slå på synk för att spara dem krypterat i ditt repo och nå dem från alla enheter.'; knappar.push(knapp('Slå på krypterad synk', synkForm, 'knapp huvud')); }
   else { text = 'Uppgifterna sparas krypterat i ditt repo och synkas mellan dina enheter. Utan lösenfrasen går filen inte att läsa.'; knappar.push(knapp('Byt lösenfras', synkForm), knapp('Lås på den här enheten', () => { lokal.glomLosen(); lokal.rensa(); t.losen = ''; t.data = tomEkonomi(); visaLast(); })); }
   vy.append(sektion('Lagring och synk', null, panel(el('p', { class: 'sek', text }), el('div', { class: 'knapprad', style: 'margin-top:12px' }, ...knappar))));
@@ -917,6 +962,7 @@ function oppnaArk(...innehall) {
 $('ark').addEventListener('click', (e) => { if (e.target === $('ark')) $('ark').close(); });
 
 function snabbmeny() {
+  if (t.lage === 'lasbar') { lasbarInfo(); return; }
   const val = [['Utgift', 'minus', () => utgiftForm()], ['Inkomst', 'plus', () => inkomstForm()], ['Köp', 'kop', () => kopForm()], ['Sälj', 'salj', () => valjSalj()], ['Insättning', 'bank', () => insattningForm()], ['Planera', 'planera', () => postForm()]];
   oppnaArk(el('h2', { text: 'Lägg till' }), el('div', { class: 'snabbmeny' }, ...val.map(([n, ik, gor]) => { const b = el('button', { type: 'button' }, ikon(ik), n); b.addEventListener('click', gor); return b; })),
     el('button', { type: 'button', class: 'knapp', style: 'justify-self:start', onclick: null }, ikon('import'), 'Importera kontoutdrag'));
