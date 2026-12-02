@@ -62,7 +62,7 @@ const t = {
   data: lokal.las() || tomEkonomi(),
   lage: 'lokal', losen: '', salt: null, sparTimer: null, angra: null,
   guldbotHistorik: [],
-  utgiftManad: nuManad(), budgetManad: nuManad(), tradingPeriod: 'ar', utgiftFilter: '', utgiftSok: '',
+  utgiftManad: nuManad(), budgetManad: nuManad(), tradingPeriod: 'ar', utgiftFilter: '', utgiftSok: '', intjaningKonto: '',
   kalkyl: { start: 10000, spar: 2000, avk: 7, ar: 10, mal: '' },
 };
 const inst = () => ({ ...B.STANDARDINSTALLNINGAR, ...(t.data.installningar || {}) });
@@ -283,6 +283,8 @@ function vyOversikt(vy) {
         .map(([namn, under, gor]) => { const b = el('button', { type: 'button', class: 'rad' }, el('span', { class: 'namn', text: namn }), el('span', { class: 'belopp ter', text: '›' }), el('span', { class: 'under', text: under })); b.addEventListener('click', gor); return b; }))));
     return;
   }
+  const saknas = saknarVardePanel();
+  if (saknas) vy.append(saknas);
   const u = B.manadsutrymme(d);
   const topp = el('div', { class: 'oversikt-topp' });
   // Hjälten: utrymmet den här månaden
@@ -300,12 +302,16 @@ function vyOversikt(vy) {
       el('span', { text: u.lage === 'faktiskt' ? `Spenderat ${kr(u.spenderat)} av ${kr(u.disponibelt)}` : 'Registrera utgifter för att följa månaden dag för dag' }),
       el('span', { text: `Dag ${u.dagNr} av ${u.dagar}` })),
     el('div', { class: 'delar' },
-      el('div', {}, el('span', { text: 'Inkomster' }), el('b', { text: kr(u.plan.inkomster) })),
+      el('div', {}, el('span', { text: u.inkomsterRegistrerade ? 'Inkomster hittills' : 'Inkomster' }), el('b', { text: kr(u.inkomster) })),
       el('div', {}, el('span', { text: 'Sparande och avsättningar' }), el('b', { text: kr(u.plan.sparande + u.plan.avsattningar) })),
       el('div', {}, el('span', { text: 'Planerade utgifter' }), el('b', { text: kr(u.plan.utgifter) })))));
   // Förmögenhet
   const nu = totalVarde();
-  const fore = totalVarde(B.manadSlut(B.nastaManad(nuManad(), -1)));
+  // Förändringen räknas bara på konton som hade ett värde redan förra månaden.
+  const foreDatum = B.manadSlut(B.nastaManad(nuManad(), -1));
+  const medHistorik = d.konton.filter((k) => (k.varden || []).some((v) => v.datum <= foreDatum));
+  const fore = medHistorik.length ? medHistorik.reduce((s, k) => s + B.kontoVarde(k, d, foreDatum), 0) : 0;
+  const nuSamma = medHistorik.reduce((s, k) => s + B.kontoVarde(k, d), 0);
   const serie = B.formogenhetsserie(d);
   const fd = B.fordelning(d);
   const fordelningRad = fordelningsstapel(fd);
@@ -313,7 +319,7 @@ function vyOversikt(vy) {
   topp.append(el('section', { class: 'panel formogenhet' },
     el('span', { class: 'sek liten', text: 'Nettoförmögenhet' }),
     el('div', { class: 'stort', text: d.konton.length ? kr(nu) : '–' }),
-    d.konton.length && fore ? el('span', { class: `liten ${klass(nu - fore)}`, style: 'font-weight:650', text: `${krTecken(nu - fore)} den här månaden` }) : el('span', { class: 'liten ter', text: 'Lägg till konton för att följa förmögenheten.' }),
+    d.konton.length && medHistorik.length ? el('span', { class: `liten ${klass(nuSamma - fore)}`, style: 'font-weight:650', text: `${krTecken(nuSamma - fore)} den här månaden${medHistorik.length < d.konton.length ? ` (${medHistorik.map((k) => k.namn).join(', ')})` : ''}` }) : el('span', { class: 'liten ter', text: d.konton.length ? 'Förändringen visas från nästa månad.' : 'Lägg till konton för att följa förmögenheten.' }),
     serie.length >= 2 ? graf : null,
     fd.totalt > 0 ? fordelningRad : null));
   if (serie.length >= 2) senare(() => linjediagram(graf, {
@@ -329,7 +335,7 @@ function vyOversikt(vy) {
   // Den här månaden
   const m = nuManad();
   const fm = B.faktisktForManad(d, m);
-  const st = B.tradingStatistik(d.affarer, { fran: `${m}-01`, till: B.manadSlut(m) });
+  const st = B.tradingStatistik(B.tradingAffarer(d), { fran: `${m}-01`, till: B.manadSlut(m) });
   const sparat = B.sparatUnderManad(d, m);
   const plan = B.planeratSparande(d);
   const svit = B.sparsvit(d);
@@ -338,6 +344,7 @@ function vyOversikt(vy) {
     ['Utgifter', kr(fm.utgifter), fm.antal ? `${fm.antal} transaktioner` : 'inga registrerade ännu'],
     ['Sparat', kr(sparat), plan > 0 ? `${Math.round((100 * sparat) / plan)} % av ${kr(plan)}${svit >= 2 ? ` · ${svit} mån i rad` : ''}` : 'inget planerat sparande', sparat >= plan && plan > 0 ? 'vinst' : ''],
     ['Trading', krTecken(st.summa), st.antal ? `${st.antal} affärer · ${proc(st.traffProc)} träff` : 'inga avslutade affärer', klass(st.summa)],
+    kassaTal(d),
   ])));
 
   // Utgifter per kategori
@@ -367,8 +374,16 @@ function vyOversikt(vy) {
   }
 }
 
+function kassaTal(d) {
+  const k = d.konton.find((x) => x.typ === 'kassa' && B.harVarde(x));
+  if (!k) return null;
+  const nu = B.kontoVarde(k, d);
+  const fore = B.kontoVarde(k, d, B.manadSlut(B.nastaManad(nuManad(), -1)));
+  return [k.namn, kr(nu), `${krTecken(nu - fore)} sedan månadsskiftet`];
+}
+
 function fordelningsstapel(fd) {
-  const delar = [['buffert', 'Buffert', 'var(--s3)'], ['langsiktigt', 'Långsiktigt', 'var(--s1)'], ['trading', 'Trading', 'var(--s2)'], ['pension', 'Pension', 'var(--s4)'], ['annat', 'Annat', 'var(--axis)']]
+  const delar = [['kassa', 'Lönekonto', 'color-mix(in srgb, var(--s3) 45%, var(--yta-2))'], ['buffert', 'Buffert', 'var(--s3)'], ['langsiktigt', 'Långsiktigt', 'var(--s1)'], ['trading', 'Trading', 'var(--s2)'], ['pension', 'Pension', 'var(--s4)'], ['annat', 'Annat', 'var(--axis)']]
     .filter(([k]) => fd.per[k] > 0);
   const rad = el('div', { style: 'display:flex; height:12px; border-radius:6px; overflow:hidden; gap:2px; margin-top:6px', role: 'img', 'aria-label': delar.map(([k, n]) => `${n} ${kr(fd.per[k])}`).join(', ') },
     ...delar.map(([k, n, f]) => { const s = el('span', { title: `${n}: ${kr(fd.per[k])}` }); s.style.flex = `${fd.per[k]} 0 0`; s.style.background = f; return s; }));
@@ -458,7 +473,7 @@ function vyUtgifter(vy) {
   // Transaktionslista
   const sok = el('input', { type: 'search', placeholder: 'Sök', value: t.utgiftSok, 'aria-label': 'Sök bland transaktioner', style: 'min-height:40px; padding:6px 14px; border-radius:999px; border:1.5px solid var(--yta-3); background:var(--yta); font-size:15px; width:min(100%, 240px)' });
   const kategoriVal = el('select', { 'aria-label': 'Kategori', style: 'min-height:40px; padding:6px 12px; border-radius:999px; border:1.5px solid var(--yta-3); background:var(--yta); font-size:15px' },
-    el('option', { value: '' }, 'Alla kategorier'), ...[...B.UTGIFTSKATEGORIER, ...B.INKOMSTKATEGORIER.filter((k) => k !== 'Övrigt')].map((k) => el('option', { value: k, selected: k === t.utgiftFilter ? '' : null }, k)));
+    el('option', { value: '' }, 'Alla kategorier'), ...[...new Set([...B.UTGIFTSKATEGORIER, ...B.INKOMSTKATEGORIER])].map((k) => el('option', { value: k, selected: k === t.utgiftFilter ? '' : null }, k)));
   const lista = el('div', { class: 'panel tat lista' });
   const fyll = () => {
     const q = t.utgiftSok.toLowerCase();
@@ -476,7 +491,8 @@ function transaktionsrad(x) {
   const b = el('button', { type: 'button', class: 'rad' },
     el('span', { class: 'namn', text: x.text || x.kategori }),
     el('span', { class: `belopp ${x.belopp > 0 ? 'vinst' : ''}`, text: `${x.belopp > 0 ? '+' : '−'}${kr(Math.abs(x.belopp))}` }),
-    el('span', { class: 'under', text: `${x.kategori} · ${dagMan(x.datum)}` }));
+    el('span', { class: 'under', text: `${x.kategori} · ${dagMan(x.datum)}${B.arOverforing(x) ? ' · räknas inte som utgift eller inkomst' : ''}` }));
+  if (B.arOverforing(x)) b.querySelector('.belopp').classList.remove('vinst');
   b.addEventListener('click', () => (x.belopp > 0 ? inkomstForm(x) : utgiftForm(x)));
   return b;
 }
@@ -560,10 +576,13 @@ function vyTrading(vy) {
   const ar = B.idag().slice(0, 4);
   const perioder = { manad: [`${nuManad()}-01`, 'Månaden'], ar: [`${ar}-01-01`, `${ar}`], allt: ['0000-00-00', 'All tid'] };
   const [fran] = perioder[t.tradingPeriod];
-  const st = B.tradingStatistik(d.affarer, { fran });
-  const oppna = B.oppnaAffarer(d.affarer);
+  const aff = B.tradingAffarer(d);
+  const tk = B.tradingkonto(d);
+  const st = B.tradingStatistik(aff, { fran });
+  const oppna = B.oppnaAffarer(aff);
   vy.append(el('div', { class: 'sektionshuvud' }, segment(Object.entries(perioder).map(([k, [, n]]) => [k, n]), t.tradingPeriod, (v) => { t.tradingPeriod = v; rendera(); }),
     el('div', { class: 'knapprad' }, knapp('Avslutad affär', () => affarForm(), 'knapp liten'), knapp('Nytt köp', () => kopForm(), 'knapp liten huvud'))));
+  if (tk && investeringskonton().length > 1) vy.append(el('p', { class: 'liten sek', text: `Visar affärerna på ${tk.namn}. Tryck på en affär för att flytta den till ett annat konto.` }));
   const pf = st.profitFaktor === Infinity ? '∞' : st.profitFaktor == null ? '–' : tal(st.profitFaktor, 2);
   vy.append(nyckeltal([
     ['Resultat', krTecken(st.summa), st.antal ? `${st.antal} affärer` : 'inga avslutade', klass(st.summa)],
@@ -603,10 +622,10 @@ function vyTrading(vy) {
     vy.append(sektion('Resultatkurva', null, panel(yta)));
     senare(() => linjediagram(yta, { serier: [{ namn: 'Resultat', kort: 'Resultat', farg: 'var(--s1)', punkter: [[Date.parse(st.kurva[0].datum) - 86400000, 0], ...st.kurva.map((p, i) => [Date.parse(p.datum) + i * 1000, p.summa])] }], xFormat: (x) => F.datum.format(new Date(x)), yFormat: krTecken, yAxelFormat: (v) => tal(avrunda(v), 0), tipsTitel: 'Resultatkurva', hojd: 210, nollLinje: true, fyllning: true, slutEtiketter: false }));
   }
-  const alla = B.stangda(d.affarer);
+  const alla = B.stangda(aff);
   const forsta = B.manadNyckel(alla.map((a) => a.datum).sort()[0]);
   const manader = B.senasteManader(12).filter((x) => x >= forsta);
-  const pm = B.tradingPerManad(d.affarer, manader);
+  const pm = B.tradingPerManad(aff, manader);
   const fordel = B.resultatfordelning(st.resultat);
   const ytaM = el('div', { class: 'diagram' }), ytaF = el('div', { class: 'diagram' });
   vy.append(el('div', { class: 'rutnat' }, sektion('Per månad', null, panel(ytaM)), sektion('Fördelning av resultat', null, panel(ytaF, el('p', { class: 'pytte ter', style: 'margin-top:6px', text: 'Antal affärer per resultatintervall i kronor.' })))));
@@ -634,16 +653,32 @@ function vyTrading(vy) {
 function vySparande(vy) {
   const d = t.data;
   if (!d.konton.length) {
-    vy.append(tomRuta('Lägg till dina konton: buffert, långsiktigt sparande, tradingkapital och pension. Uppdatera värdet då och då, så räknas avkastningen ut.', knapp('Lägg till konto', () => kontoForm(), 'knapp huvud')));
+    vy.append(tomRuta('Lägg till dina konton: lönekonto, buffert, långsiktigt sparande, tradingkapital och pension. Uppdatera värdet då och då, så räknas avkastningen ut.', knapp('Lägg till konto', () => kontoForm(), 'knapp huvud')));
     return;
   }
   const tot = d.konton.reduce((s, k) => { const u = B.kontoUtveckling(k, d); return { v: s.v + u.varde, i: s.i + u.insatt }; }, { v: 0, i: 0 });
   vy.append(el('div', { class: 'sektionshuvud' }, el('span'), el('div', { class: 'knapprad' }, knapp('Insättning', () => insattningForm(), 'knapp liten'), knapp('Lägg till konto', () => kontoForm(), 'knapp liten huvud'))));
+  const saknas = saknarVardePanel();
+  if (saknas) vy.append(saknas);
   vy.append(nyckeltal([
     ['Totalt', kr(tot.v)], ['Insatt', kr(tot.i), 'startvärden plus insättningar'],
     ['Avkastning', krTecken(tot.v - tot.i), tot.i > 0 ? procTecken((100 * (tot.v - tot.i)) / tot.i) : '', klass(tot.v - tot.i)],
     ['Månadssparande', kr(B.planeratSparande(d)), 'enligt plan'],
   ]));
+  // Konton
+  for (const typ of Object.keys(B.KONTOTYPER)) {
+    const konton = d.konton.filter((k) => k.typ === typ);
+    if (!konton.length) continue;
+    vy.append(sektion(B.KONTOTYPER[typ], null, el('div', { class: 'panel tat lista' }, ...konton.map(kontorad))));
+  }
+  // Vad har gett pengar
+  const ij = intjaningSektion(d);
+  if (ij) vy.append(ij);
+  // Innehav och affärer på de långsiktiga kontona (tradingkontot har en egen flik)
+  for (const k of investeringskonton().filter((x) => x.typ !== 'trading')) {
+    const s = kontoaffarer(k);
+    if (s) vy.append(s);
+  }
   // Fördelning och sparplan
   const sp = B.sparplan(d, inst());
   const fd = sp.fordelning;
@@ -658,24 +693,98 @@ function vySparande(vy) {
       el('div', { class: 'katlista', style: 'margin-top:12px' }, ...[['Buffert', sp.tillBuffert, sp.bufferBrist > 0 ? `full om ${sp.bufferFullOm} mån` : 'bufferten är full'], ['Högrisk', sp.tillHogrisk, ''], ['Långsiktigt', sp.tillLangsiktigt, `${I.langsiktigAvkastning} %/år ≈ ${kr(Math.round(B.slutvarde(0, sp.tillLangsiktigt, I.langsiktigAvkastning, 240) / 1000) * 1000)} om 20 år`]]
         .map(([n, v, not]) => el('div', { class: 'katrad' }, el('span', { class: 'namn', text: n }), el('span', { class: 'vardet', text: `${kr(v)}/mån` }), spar(sp.total ? v / sp.total : 0), not ? el('span', { class: 'not', text: not }) : null))),
       el('div', { class: 'knapprad', style: 'margin-top:12px' }, knapp('Ändra mål', tipsMalForm, 'knapp liten'))))));
-  // Konton
-  for (const typ of Object.keys(B.KONTOTYPER)) {
-    const konton = d.konton.filter((k) => k.typ === typ);
-    if (!konton.length) continue;
-    vy.append(sektion(B.KONTOTYPER[typ], null, el('div', { class: 'panel tat lista' }, ...konton.map((k) => {
-      const u = B.kontoUtveckling(k, d);
-      const r = el('button', { type: 'button', class: 'rad' }, el('span', { class: 'namn', text: k.namn }), el('span', { class: 'belopp', text: kr(u.varde) }),
-        el('span', { class: 'under' }, u.proc == null ? '' : el('span', { class: klass(u.avkastning), text: `${krTecken(u.avkastning)} (${procTecken(u.proc)})` }), `${u.proc == null ? '' : ' · '}${k.manadssparande ? `${kr(k.manadssparande)}/mån` : 'inget månadssparande'}${k.avkastning ? ` · antar ${proc(Number(k.avkastning), 1)}/år` : ''}`));
-      r.addEventListener('click', () => kontoArk(k));
-      return r;
-    }))));
-  }
   const serie = B.formogenhetsserie(d);
   if (serie.length >= 2) {
     const yta = el('div', { class: 'diagram' });
     vy.append(sektion('Förmögenheten över tid', null, panel(el('div', { class: 'legend', style: 'margin-bottom:6px' }, ...[['Värde', 'var(--s1)'], ['Insatt', 'var(--s2)']].map(([n, f]) => { const i = el('i'); i.style.background = f; return el('span', {}, i, n); })), yta)));
     senare(() => linjediagram(yta, { serier: [{ namn: 'Värde', kort: 'Värde', farg: 'var(--s1)', punkter: serie.map((p) => [Date.parse(p.datum), p.varde]) }, { namn: 'Insatt', kort: 'Insatt', farg: 'var(--s2)', punkter: serie.map((p) => [Date.parse(p.datum), p.insatt]) }], xFormat: (x) => manadKortAr(new Date(x).toISOString().slice(0, 7)), yFormat: kr, yAxelFormat: (v) => `${tal(v / 1000, 0)} tkr`, tipsTitel: 'Förmögenhet', hojd: 230, fyllning: true }));
   }
+}
+
+function kontorad(k) {
+  const d = t.data;
+  const u = B.kontoUtveckling(k, d);
+  const saknar = !B.harVarde(k);
+  let under;
+  if (saknar) under = el('span', { class: 'under', style: 'color:var(--varning)', text: k.typ === 'kassa' ? 'Tryck för att fylla i saldot' : 'Tryck för att fylla i vad kontot är värt idag' });
+  else if (k.typ === 'kassa') under = el('span', { class: 'under', text: `Saldo · följer dina inkomster och utgifter sedan ${dagMan(senasteVardeDatum(k))}` });
+  else under = el('span', { class: 'under' }, u.proc == null ? '' : el('span', { class: klass(u.avkastning), text: `${krTecken(u.avkastning)} (${procTecken(u.proc)})` }), `${u.proc == null ? '' : ' · '}${k.manadssparande ? `${kr(k.manadssparande)}/mån` : 'inget månadssparande'}${k.avkastning ? ` · antar ${proc(Number(k.avkastning), 1)}/år` : ''}`);
+  const r = el('button', { type: 'button', class: 'rad' }, el('span', { class: 'namn', text: k.namn }), el('span', { class: 'belopp', text: saknar ? '–' : kr(u.varde) }), under);
+  r.addEventListener('click', () => (saknar ? vardeForm(k) : kontoArk(k)));
+  return r;
+}
+const senasteVardeDatum = (k) => [...(k.varden || [])].map((v) => v.datum).sort().at(-1);
+
+// Konton som saknar värde (till exempel efter en import) – be om det tydligt.
+function saknarVardePanel() {
+  const saknar = t.data.konton.filter((k) => !B.harVarde(k));
+  if (!saknar.length) return null;
+  return el('section', { class: 'panel', style: 'border-left:4px solid var(--guld); display:grid; gap:10px' },
+    el('h3', { text: saknar.length === 1 ? `Fyll i vad ${saknar[0].namn} är värt idag` : 'Fyll i vad dina konton är värda idag' }),
+    el('p', { class: 'liten sek', text: 'Skriv in det som banken visar som totalt värde. Därefter räknas affärer, utdelningar och insättningar på automatiskt.' }),
+    el('div', { class: 'knapprad' }, ...saknar.map((k) => knapp(k.namn, () => vardeForm(k), 'knapp liten huvud'))));
+}
+
+function divergerande(v, max) {
+  const andel = Math.min(100, (100 * Math.abs(v)) / Math.max(1, max));
+  const neg = el('span'), pos = el('span');
+  if (v < 0) neg.style.width = `${andel}%`; else pos.style.width = `${andel}%`;
+  return el('div', { class: 'divbar', role: 'img', 'aria-label': krTecken(v) }, el('div', { class: 'halva neg' }, neg), el('div', { class: 'halva pos' }, pos));
+}
+
+function intjaningSektion(d) {
+  const inv = investeringskonton();
+  const valt = inv.some((k) => k.id === t.intjaningKonto) ? t.intjaningKonto : '';
+  const ij = B.intjaning(d, { kontoId: valt || null });
+  const allaIj = valt ? B.intjaning(d) : ij;
+  if (!allaIj.lista.length) return null;
+  const namn = (id) => d.konton.find((k) => k.id === id)?.namn || '';
+  const max = Math.max(1, ...ij.lista.map((g) => Math.abs(g.summa)));
+  const filter = inv.length > 1 ? segment([['', 'Alla'], ...inv.map((k) => [k.id, k.namn])], valt, (v) => { t.intjaningKonto = v; rendera(); }) : null;
+  return sektion('Vad har gett pengar', filter,
+    nyckeltal([
+      ['Realiserat', krTecken(ij.resultat), 'vinst och förlust på sålda innehav', klass(ij.resultat)],
+      ['Utdelningar', krTecken(ij.utdelning), 'efter källskatt och ränta', klass(ij.utdelning)],
+      ['Totalt', krTecken(ij.summa), '', klass(ij.summa)],
+      ij.oppetInsats ? ['Öppna innehav', kr(ij.oppetInsats), 'insats i det du inte har sålt'] : null,
+    ]),
+    ij.lista.length ? panel(el('div', { class: 'katlista' }, ...ij.lista.map((g) => {
+      const delar = [];
+      if (g.antal) delar.push(`${g.antal} ${g.antal === 1 ? 'affär' : 'affärer'} · ${Math.round((100 * g.vinster) / g.antal)} % med vinst`);
+      if (g.utdelning) delar.push(`${g.tillgang === 'Ränta på kontot' ? 'ränta' : 'utdelning'} ${krTecken(g.utdelning)}`);
+      if (g.oppetInsats) delar.push(`öppet ${kr(g.oppetInsats)}`);
+      if (!valt && inv.length > 1) delar.push(g.konton.map(namn).join(', '));
+      return el('div', { class: 'katrad' }, el('span', { class: 'namn', text: g.tillgang }), el('span', { class: `vardet ${klass(g.summa)}`, text: krTecken(g.summa) }),
+        divergerande(g.summa, max), el('span', { class: 'not', text: delar.filter(Boolean).join(' · ') }));
+    })), el('p', { class: 'pytte ter', style: 'margin-top:10px', text: 'Turbos och minis grupperas efter vad de följer. Grönt till höger är vinst, rött till vänster är förlust.' }))
+      : tomRuta('Inga sålda innehav eller utdelningar på det här kontot ännu.'));
+}
+
+function kontoaffarer(k) {
+  const d = t.data;
+  const aff = B.affarerForKonto(d, k.id);
+  const utd = (d.utdelningar || []).filter((u) => u.kontoId === k.id).sort((a, b) => b.datum.localeCompare(a.datum));
+  if (!aff.length && !utd.length) return null;
+  const oppna = B.oppnaAffarer(aff);
+  const stangda = B.stangda(aff).sort((a, b) => b.datum.localeCompare(a.datum));
+  const affarsrad = (a) => {
+    const n = B.netto(a);
+    const r = el('button', { type: 'button', class: 'rad' }, el('span', { class: 'namn', text: a.instrument }), el('span', { class: `belopp ${klass(n)}`, text: krTecken(n) }),
+      el('span', { class: 'under', text: `Såld ${dagMan(a.datum)}${a.insats ? ` · insats ${kr(Number(a.insats))} · ${procTecken((100 * n) / a.insats, 0)}` : ''}` }));
+    r.addEventListener('click', () => affarForm(a));
+    return r;
+  };
+  return sektion(`Innehav och affärer: ${k.namn}`, knapp('Nytt köp', () => kopForm(null, k.id), 'knapp liten'),
+    oppna.length ? el('div', { class: 'panel tat lista' }, ...oppna.map((a) => el('div', { class: 'rad' },
+      el('span', { class: 'namn', text: a.instrument }), el('span', { class: 'belopp', text: kr(Number(a.insats)) }),
+      el('span', { class: 'under', text: `Öppet · köpt ${dagMan(a.kopDatum)}` }),
+      el('div', { class: 'knapprad', style: 'grid-column:1/-1' }, knapp('Sälj', () => saljForm(a), 'knapp liten huvud'), knapp('Ändra eller flytta', () => kopForm(a), 'knapp liten'))))) : null,
+    stangda.length ? el('details', { class: 'panel' }, el('summary', { text: `Sålda innehav (${stangda.length}) · ${krTecken(stangda.reduce((s, a) => s + B.netto(a), 0))}` }),
+      el('p', { class: 'pytte ter', style: 'margin-top:6px', text: 'Tryck på en affär för att ändra den eller flytta den till ett annat konto.' }),
+      el('div', { class: 'lista', style: 'margin-top:4px' }, ...stangda.map(affarsrad))) : null,
+    utd.length ? el('details', { class: 'panel' }, el('summary', { text: `Utdelningar och ränta (${utd.length}) · ${krTecken(utd.reduce((s, u) => s + (Number(u.belopp) || 0), 0))}` }),
+      el('div', { class: 'lista', style: 'margin-top:8px' }, ...utd.map((u) => el('div', { class: 'rad' }, el('span', { class: 'namn', style: 'font-weight:500', text: u.typ === 'ranta' ? 'Ränta på kontot' : u.instrument }),
+        el('span', { class: `belopp ${klass(Number(u.belopp))}`, text: krTecken(Number(u.belopp)) }), el('span', { class: 'under', text: dagMan(u.datum) }))))) : null);
 }
 
 // ---------- Mål och kalkylator ----------
@@ -988,7 +1097,14 @@ function postForm(p = {}) {
 const instrumentForslag = () => [...new Set([...t.data.affarer.map((a) => a.instrument).filter(Boolean), 'Guld', 'Silver', 'Olja (Brent)', 'OMXS30', 'DAX', 'S&P 500', 'Nasdaq 100', 'Bitcoin', 'Ethereum', 'Nvidia', 'Tesla'])];
 const investeringskonton = () => t.data.konton.filter((k) => k.typ === 'trading' || k.typ === 'langsiktigt' || k.typ === 'annat');
 
-function kopForm(a = null) {
+// Konto som knappar överst i formulären, så att det går snabbt att flytta en affär mellan kontona.
+function kontoFalt(konton, valt) {
+  if (konton.length < 2) return [];
+  const std = konton.some((k) => k.id === valt) ? valt : (B.tradingkonto(t.data)?.id || konton[0].id);
+  return [{ id: 'kontoId', typ: 'chips', etikett: 'Konto', val: konton.map((k) => [k.id, k.namn]), std }];
+}
+
+function kopForm(a = null, stdKonto = null) {
   const ny = !a?.id;
   const konton = investeringskonton();
   formular({
@@ -996,10 +1112,10 @@ function kopForm(a = null) {
     text: ny ? 'Registrera köpet nu, och tryck på Sälj när du säljer. Då räknas resultatet ut och hamnar på kontot.' : null,
     falt: [
       { id: 'instrument', typ: 'text', etikett: 'Vad köpte du?', krav: true, platshallare: 't.ex. Guld, Volvo B, Turbo L Guld', lista: instrumentForslag() },
+      ...kontoFalt(konton, a?.kontoId || stdKonto),
       { id: 'riktning', typ: 'segment', etikett: 'Riktning', val: [['1', 'Lång'], ['-1', 'Kort']], std: a ? String(a.riktning || 1) : '1' },
       { id: 'insats', typ: 'belopp', etikett: 'Insats (kr)', krav: true, platshallare: '0' },
-      { id: 'kopDatum', typ: 'datum', etikett: 'Datum', std: B.idag(), halv: konton.length > 1 },
-      ...(konton.length > 1 ? [{ id: 'kontoId', typ: 'val', etikett: 'Konto', val: konton.map((k) => [k.id, k.namn]), std: a?.kontoId || B.tradingkonto(t.data)?.id || konton[0].id, halv: true }] : []),
+      { id: 'kopDatum', typ: 'datum', etikett: 'Datum', std: B.idag() },
       { id: 'anteckning', typ: 'text', etikett: 'Anteckning (valfri)', platshallare: 'Varför köpte du?' },
     ],
     varden: a ? { ...a, riktning: String(a.riktning || 1) } : {},
@@ -1036,7 +1152,7 @@ function saljForm(a) {
   });
 }
 
-function affarForm(a = {}) {
+function affarForm(a = {}, stdKonto = null) {
   const ny = !a.id;
   const konton = investeringskonton();
   formular({
@@ -1044,13 +1160,13 @@ function affarForm(a = {}) {
     text: 'Resultat = vad du fick tillbaka minus insatsen (negativt vid förlust).',
     falt: [
       { id: 'instrument', typ: 'text', etikett: 'Instrument', krav: true, lista: instrumentForslag(), platshallare: 't.ex. Guld' },
+      ...kontoFalt(konton, a.kontoId || stdKonto),
       { id: 'riktning', typ: 'segment', etikett: 'Riktning', val: [['1', 'Lång'], ['-1', 'Kort']], std: '1' },
       { id: 'insats', typ: 'tal', etikett: 'Insats (kr)', halv: true },
       { id: 'resultat', typ: 'tal', etikett: 'Resultat (kr)', krav: true, halv: true, platshallare: 't.ex. 450 eller −300' },
       { id: 'kopDatum', typ: 'datum', etikett: 'Köpt', halv: true },
       { id: 'datum', typ: 'datum', etikett: 'Såld', std: B.idag(), halv: true },
-      { id: 'avgift', typ: 'tal', etikett: 'Courtage (valfritt)', halv: konton.length > 1 },
-      ...(konton.length > 1 ? [{ id: 'kontoId', typ: 'val', etikett: 'Konto', val: konton.map((k) => [k.id, k.namn]), std: a.kontoId || B.tradingkonto(t.data)?.id || konton[0].id, halv: true }] : []),
+      { id: 'avgift', typ: 'tal', etikett: 'Courtage (valfritt)' },
       { id: 'anteckning', typ: 'text', etikett: 'Anteckning (valfri)', platshallare: 'Vad gick bra eller dåligt?' },
     ],
     varden: { ...a, riktning: a.riktning != null ? String(a.riktning) : '1' },
@@ -1058,7 +1174,7 @@ function affarForm(a = {}) {
       const rad = { instrument: v.instrument, riktning: Number(v.riktning), insats: v.insats, resultat: v.resultat, avgift: v.avgift || 0, kopDatum: v.kopDatum || null, datum: v.datum || B.idag(), kontoId: v.kontoId || null, anteckning: v.anteckning, oppen: false };
       if (ny) d.affarer.push({ id: nyttId('a'), kalla: a.kalla || 'manuell', posId: a.posId, ...rad });
       else Object.assign(d.affarer.find((x) => x.id === a.id), rad);
-    }, { meddelande: ny ? 'Affären är sparad.' : 'Sparat.', angraBar: true }),
+    }, { meddelande: ny ? 'Affären är sparad.' : (v.kontoId && v.kontoId !== B.affarKonto(a, t.data) ? `Flyttad till ${t.data.konton.find((k) => k.id === v.kontoId)?.namn}.` : 'Sparat.'), angraBar: true }),
     tabort: ny ? null : () => andra((d) => { d.affarer = d.affarer.filter((x) => x.id !== a.id); }, { meddelande: 'Affären är borttagen.', angraBar: true }),
   });
 }
@@ -1087,8 +1203,8 @@ function kontoForm(k = null) {
       { id: 'namn', typ: 'text', etikett: 'Namn', krav: true, platshallare: 't.ex. ISK, Sparkonto, Trading' },
       { id: 'typ', typ: 'chips', etikett: 'Typ', val: Object.entries(B.KONTOTYPER), std: k?.typ || 'langsiktigt' },
       ...(ny ? [{ id: 'varde', typ: 'tal', etikett: 'Värde idag (kr)', krav: true, halv: true }, { id: 'datum', typ: 'datum', etikett: 'Datum', std: B.idag(), halv: true }] : []),
-      { id: 'manadssparande', typ: 'tal', etikett: 'Sparar per månad (kr)', halv: true },
-      { id: 'avkastning', typ: 'tal', etikett: 'Antagen avkastning (%/år)', halv: true, hjalp: 'För prognoser' },
+      { id: 'manadssparande', typ: 'tal', etikett: 'Sparar per månad (kr)', halv: true, visa: (v) => v.typ !== 'kassa' },
+      { id: 'avkastning', typ: 'tal', etikett: 'Antagen avkastning (%/år)', halv: true, hjalp: 'För prognoser', visa: (v) => v.typ !== 'kassa' },
     ],
     varden: { ...k },
     spara: (v) => {
@@ -1111,7 +1227,8 @@ function kontoArk(k) {
   oppnaArk(el('h2', { text: k.namn }),
     el('div', { style: 'font-size:34px; font-weight:800; letter-spacing:-0.02em', text: kr(u.varde) }),
     el('p', { class: `liten ${klass(u.avkastning)}`, text: u.proc == null ? '' : `${krTecken(u.avkastning)} (${procTecken(u.proc)}) sedan ${datum(u.sedan)}` }),
-    el('div', { class: 'knapprad' }, knapp('Uppdatera värde', () => vardeForm(k), 'knapp huvud'), knapp('Insättning/uttag', () => insattningForm(k)), knapp('Ändra konto', () => kontoForm(k))),
+    k.typ === 'kassa' ? el('p', { class: 'liten sek', text: 'Saldot följer inkomsterna och utgifterna du lägger in. Stäm av mot banken då och då med Uppdatera saldo.' }) : null,
+    el('div', { class: 'knapprad' }, knapp(k.typ === 'kassa' ? 'Uppdatera saldo' : 'Uppdatera värde', () => vardeForm(k), 'knapp huvud'), k.typ === 'kassa' ? null : knapp('Insättning/uttag', () => insattningForm(k)), knapp('Ändra konto', () => kontoForm(k))),
     historik.length ? el('div', { class: 'lista' }, ...historik.slice(0, 30).map((h) => el('div', { class: 'rad' }, el('span', { class: 'namn', style: 'font-weight:500', text: h.text }),
       knapp('Ta bort', () => { $('ark').close(); andra((d) => { const kk = d.konton.find((x) => x.id === k.id); if (h.typ === 'v') kk.varden = kk.varden.filter((x) => x.datum !== h.id); else kk.transaktioner = kk.transaktioner.filter((x) => x.id !== h.id); }, { meddelande: 'Borttaget.', angraBar: true }); }, 'knapp liten fara'),
       el('span', { class: 'under', text: datum(h.datum) })))) : null);
@@ -1119,10 +1236,10 @@ function kontoArk(k) {
 
 function vardeForm(k) {
   formular({
-    titel: `Uppdatera värde: ${k.namn}`,
-    text: 'Skriv in vad kontot är värt enligt banken. Insättningar och resultat efter datumet räknas på automatiskt.',
+    titel: `${k.typ === 'kassa' ? 'Uppdatera saldo' : 'Uppdatera värde'}: ${k.namn}`,
+    text: k.typ === 'kassa' ? 'Skriv in saldot enligt banken. Inkomster och utgifter som du lägger in efter datumet räknas på automatiskt.' : 'Skriv in vad kontot är värt enligt banken. Insättningar, affärer och utdelningar efter datumet räknas på automatiskt.',
     falt: [{ id: 'varde', typ: 'belopp', etikett: 'Värde (kr)', krav: true }, { id: 'datum', typ: 'datum', etikett: 'Datum', std: B.idag() }],
-    varden: { varde: Math.round(B.kontoVarde(k, t.data)) },
+    varden: { varde: B.harVarde(k) ? Math.round(B.kontoVarde(k, t.data)) : '' },
     spara: (v) => andra((d) => { const kk = d.konton.find((x) => x.id === k.id); kk.varden = kk.varden.filter((x) => x.datum !== v.datum); kk.varden.push({ datum: v.datum || B.idag(), varde: v.varde }); }, { meddelande: 'Värdet är uppdaterat.', angraBar: true }),
   });
 }

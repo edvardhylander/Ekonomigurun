@@ -111,6 +111,10 @@ Kryssa i *Spara ihop till den* för större utgifter, så räknas det ut hur myc
 
 **Tipsen** bygger på mål som du kan ändra (under Tips eller Inställningar): buffert i antal månaders utgifter (standard 3), sparkvot (15 % av inkomsten), högst andel högrisk av investeringarna (10 %) och antagen långsiktig avkastning (7 % per år). Det är vanliga tumregler, inga råd om enskilda produkter.
 
+**Flera konton.** Lägg till ett konto per bankkonto eller ISK: till exempel *Lönekonto* (saldot följer inkomsterna och utgifterna du lägger in), *ISK långsiktigt* och *ISK daytrading* (typen Trading). Trading-fliken visar bara affärerna på tradingkontot. Tryck på en affär och välj ett annat konto under *Konto* för att flytta den. Under Sparande visar *Vad har gett pengar* realiserat resultat och utdelningar per innehav – turbos och minis grupperas efter vad de följer, till exempel *Guld – lång*.
+
+**Överföringar** mellan dina egna konton (till exempel lönekonto ↔ Avanza) får kategorin *Överföringar* och räknas varken som utgift eller inkomst.
+
 **Uppdatera kontovärdena** då och då med det värde banken visar (tryck på kontot → *Uppdatera värde*). Insättningar och tradingresultat efter det datumet räknas på automatiskt.
 
 ### Lagring och lösenfras

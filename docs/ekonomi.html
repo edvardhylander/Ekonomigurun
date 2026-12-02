@@ -174,6 +174,12 @@
   .katrad .spar { grid-column: 1 / -1; height: 8px; }
   .katrad .namn { font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .katrad .vardet { font-weight: 650; white-space: nowrap; }
+  .divbar { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; height: 8px; }
+  .divbar .halva { display: flex; background: var(--yta-2); border-radius: 4px; overflow: hidden; }
+  .divbar .halva.neg { justify-content: flex-end; border-radius: 4px 0 0 4px; }
+  .divbar .halva.pos { border-radius: 0 4px 4px 0; }
+  .divbar .neg span { background: var(--forlust); border-radius: 4px 0 0 4px; }
+  .divbar .pos span { background: var(--vinst); border-radius: 0 4px 4px 0; }
   .katrad .not { grid-column: 1 / -1; font-size: 12.5px; color: var(--text-3); margin-top: -2px; }
 
   /* Hjälten */

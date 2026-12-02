@@ -2,6 +2,7 @@
 // Datum är strängar 'ÅÅÅÅ-MM-DD', månader 'ÅÅÅÅ-MM', belopp i kronor.
 
 export const KONTOTYPER = {
+  kassa: 'Lönekonto',
   buffert: 'Buffert',
   langsiktigt: 'Långsiktigt',
   trading: 'Trading (hög risk)',
@@ -9,40 +10,62 @@ export const KONTOTYPER = {
   annat: 'Annat',
 };
 
+// Överföringar mellan dina egna konton (till exempel lönekonto ↔ Avanza) räknas varken som utgift eller inkomst.
+export const OVERFORING = 'Överföringar';
 export const UTGIFTSKATEGORIER = [
   'Boende', 'Mat och dagligvaror', 'Restaurang och café', 'Transport', 'Abonnemang', 'Nöje och fritid',
-  'Kläder och shopping', 'Hälsa och träning', 'Resor', 'Studier', 'Övrigt',
+  'Kläder och shopping', 'Sport och träning', 'Hälsa och vård', 'Resor', 'Studier', 'Swish till vänner', 'Övrigt', OVERFORING,
 ];
-export const INKOMSTKATEGORIER = ['Lön', 'Studiemedel', 'Bidrag och stipendier', 'Swish och återbetalningar', 'Övrigt'];
+export const INKOMSTKATEGORIER = ['Lön', 'Studiemedel', 'Bidrag och stipendier', 'Swish och återbetalningar', 'Övrigt', OVERFORING];
+export const arOverforing = (t) => t.kategori === OVERFORING;
+// Äldre kategorinamn → nya.
+export const KATEGORIBYTE = { 'Hälsa och träning': 'Sport och träning' };
 
 export const FREKVENSER = { manad: 'Varje månad', kvartal: 'Varje kvartal', ar: 'Varje år', 'en-gang': 'En gång' };
 
 // Vanliga butiker och tjänster → kategori. Dina egna regler (när du ändrar kategori) går före.
+// (\b fungerar inte före å/ä/ö i JavaScript, därför (^|\s) framför "överf".)
+const NYCKELORD_OVERFORING = /\b(avanza|nordnet|lysa|sparkonto)\b|(^|[\s*])[öo]verf/i;
 const NYCKELORD = [
   [/\b(ica|coop|willys|hemk[öo]p|lidl|city ?gross|tempo|netto|matsmart|mathem|pressbyr[åa]n|7-eleven|mat\.se)\b/i, 'Mat och dagligvaror'],
   [/\b(max|mcdonald|burger ?king|espresso ?house|wayne|foodora|wolt|uber ?eats|subway|sushi|pizz|restaurang|caf[eé]|bar|pub|starbucks|joe ?& ?the ?juice|o'learys)\b/i, 'Restaurang och café'],
   [/\b(sl|sj|v[äa]sttrafik|sk[åa]netrafiken|ul|ultra|ltr|[öo]resundst[åa]g|flixbus|vy|uber|bolt|taxi|circle ?k|preem|okq8|st1|ingo|parkering|easypark|voi|tier|lime)\b/i, 'Transport'],
-  [/\b(spotify|netflix|hbo|max\.com|viaplay|disney|apple\.com|icloud|google|youtube|telia|tele2|tre|comviq|halebop|vimla|fello|bahnhof|telenor|chatgpt|openai|claude|anthropic|adobe|microsoft|playstation|xbox|steam)\b/i, 'Abonnemang'],
+  [/\b(amazon ?prime|prime ?video|spotify|netflix|hbo|max\.com|viaplay|disney|apple\.com|icloud|google|youtube|telia|tele2|tre|comviq|halebop|vimla|fello|bahnhof|telenor|chatgpt|openai|claude|anthropic|adobe|microsoft|playstation|xbox|steam)\b/i, 'Abonnemang'],
   [/\b(hyra|bostad|riksbyggen|hsb|heimstaden|akelius|stena|vasakronan|bostaden|hemf[öo]rs[äa]kring|el|elavtal|vattenfall|fortum|tibber|e\.on|eon)\b/i, 'Boende'],
-  [/\b(h&m|hm|zara|zalando|stadium|intersport|nike|adidas|jd sports|lindex|kappahl|dressmann|boozt|ellos|clas ohlson|ikea|elgiganten|mediamarkt|webhallen|netonnet|amazon|cdon|temu|shein)\b/i, 'Kläder och shopping'],
-  [/\b(apotek|apoteket|kronans|sats|actic|nordic wellness|friskis|fitness24|tandl[äa]kare|v[åa]rdcentral|1177|kry|golf)\b/i, 'Hälsa och träning'],
+  [/\b(rusta|bauhaus|biltema|jysk|byggmax|hornbach|jula|ur ?& ?penn|vinted|tradera|blocket|qvickly|h&m|hm|zara|zalando|stadium|intersport|nike|adidas|jd sports|lindex|kappahl|dressmann|boozt|ellos|clas ohlson|ikea|elgiganten|mediamarkt|webhallen|netonnet|amazon|cdon|temu|shein)\b/i, 'Kläder och shopping'],
+  [/\b(apotek|apoteket|kronans|apotea|tandl[äa]kare|v[åa]rdcentral|1177|kry|region|optiker|synsam|specsavers)\b/i, 'Hälsa och vård'],
+  [/(golf|badminton|padel|racket|tennis|sats\b|actic|nordic wellness|friskis|fitness24|gym|klättring|simhall|idrott)/i, 'Sport och träning'],
   [/\b(systembolaget|bio|sf ?bio|filmstaden|ticketmaster|tickster|spel|svenska spel|atg|unibet|bet365|biljett|konsert|klubb)\b/i, 'Nöje och fritid'],
-  [/\b(sas|norwegian|ryanair|wizz|klm|lufthansa|booking|airbnb|hotels?|hotell|scandic|ving|tui|apollo|expedia)\b/i, 'Resor'],
-  [/\b(adlibris|bokus|studentlitteratur|kurslitteratur|kåren|karen|studentk[åa]r|universitet|csn ?avgift)\b/i, 'Studier'],
+  [/\b(sas|flygbussarna|arlanda|norwegian|ryanair|wizz|klm|lufthansa|booking|airbnb|hotels?|hotell|scandic|ving|tui|apollo|expedia)\b/i, 'Resor'],
+  [/\b(adlibris|bokus|omtenta|studentlitteratur|kurslitteratur|kåren|karen|studentk[åa]r|universitet|csn ?avgift)\b/i, 'Studier'],
 ];
 const NYCKELORD_INKOMST = [
-  [/\b(csn)\b/i, 'Studiemedel'],
+  [/\b(csn|studst[öo]d|studiest[öo]d|studiemedel)\b/i, 'Studiemedel'],
   [/\b(l[öo]n|salary)\b/i, 'Lön'],
   [/\b(stipendi|bidrag|erasmus|f[öo]rs[äa]kringskassan|bostadsbidrag)\b/i, 'Bidrag och stipendier'],
   [/\b(swish|[åa]terbetalning|refund)\b/i, 'Swish och återbetalningar'],
 ];
 
+// Swish till och från privatpersoner syns i banken som namn, till exempel "ANDERSSON, ANNA".
+const ar_person = (text) => /^[A-ZÅÄÖÉÜ][A-ZÅÄÖÉÜ-]+, ?[A-ZÅÄÖÉÜ][A-ZÅÄÖÉÜ -]*$/.test(String(text || '').trim());
+
 export function gissaKategori(text, belopp, regler = []) {
   const t = String(text || '').toLowerCase();
   for (const r of regler) if (r.monster && t.includes(String(r.monster).toLowerCase())) return r.kategori;
+  if (NYCKELORD_OVERFORING.test(t)) return OVERFORING;
   const lista = belopp > 0 ? NYCKELORD_INKOMST : NYCKELORD;
   for (const [re, kat] of lista) if (re.test(t)) return kat;
+  if (ar_person(text)) return belopp > 0 ? 'Swish och återbetalningar' : 'Swish till vänner';
   return 'Övrigt';
+}
+
+// Gruppera hävstångsprodukter efter vad de följer: "TURBO L GULD AVA 540" → "Guld – lång".
+const UNDERLIGGANDE = { GULD: 'Guld', GOLD: 'Guld', SILVER: 'Silver', SILV: 'Silver', OLJA: 'Olja', BRENT: 'Olja', OIL: 'Olja', NVDA: 'Nvidia', TSLA: 'Tesla', AAPL: 'Apple', MSFT: 'Microsoft', OMX: 'OMXS30', OMXS30: 'OMXS30', DAX: 'DAX', SP500: 'S&P 500', NDX: 'Nasdaq 100', NASDAQ: 'Nasdaq 100', BTC: 'Bitcoin', BITCOIN: 'Bitcoin', ETH: 'Ethereum' };
+export function tillgang(instrument) {
+  const m = String(instrument || '').trim().match(/^(turbo|mini|bull|bear|mini-future|warrant)\s+(l|s|long|short)\s+([a-zåäö0-9&]+)/i);
+  if (!m) return String(instrument || 'Okänt').trim();
+  const u = m[3].toUpperCase();
+  return `${UNDERLIGGANDE[u] || u.charAt(0) + u.slice(1).toLowerCase()} – ${/^(l|long)$/i.test(m[2]) ? 'lång' : 'kort'}`;
 }
 
 // ---------- Datum ----------
@@ -143,20 +166,36 @@ export const oppnaAffarer = (affarer) => (affarer || []).filter((a) => a.oppen);
 export function tradingkonto(data) {
   return (data.konton || []).find((k) => k.typ === 'trading') || null;
 }
-const affarKonto = (a, data) => a.kontoId || tradingkonto(data)?.id || null;
+export const affarKonto = (a, data) => a.kontoId || tradingkonto(data)?.id || null;
+// Affärerna som hör till tradingkontot (de visas på Trading-fliken). Utan tradingkonto: alla.
+export function tradingAffarer(data) {
+  const tk = tradingkonto(data);
+  return (data.affarer || []).filter((a) => !tk || affarKonto(a, data) === tk.id);
+}
+export const affarerForKonto = (data, kontoId) => (data.affarer || []).filter((a) => affarKonto(a, data) === kontoId);
+export const harVarde = (konto) => (konto.varden || []).length > 0;
+const utdelningarFor = (data, kontoId) => (data.utdelningar || []).filter((u) => u.kontoId === kontoId);
 
 function senasteVarde(konto, datum) {
   const lista = [...(konto.varden || [])].filter((v) => v.datum <= datum).sort((a, b) => a.datum.localeCompare(b.datum));
   return lista.at(-1) || null;
 }
 
-// Värdet ett visst datum: senast inlagda värde + insättningar/uttag + realiserade affärer efter det.
+// Värdet ett visst datum: senast inlagda värde + insättningar/uttag + realiserade affärer och utdelningar efter det.
+// Lönekontot (kassa) följer i stället dina registrerade inkomster och utgifter efter senaste saldot.
 export function kontoVarde(konto, data, datum = idag()) {
   const bas = senasteVarde(konto, datum);
   const basDatum = bas ? bas.datum : '0000-00-00';
   let v = bas ? Number(bas.varde) : 0;
   for (const t of konto.transaktioner || []) if (t.datum > basDatum && t.datum <= datum) v += Number(t.belopp) || 0;
+  if (konto.typ === 'kassa') {
+    if (bas) for (const t of data.transaktioner || []) if (t.datum > basDatum && t.datum <= datum) v += Number(t.belopp) || 0;
+    return v;
+  }
+  if (!bas && harVarde(konto)) return 0; // före första inlagda värdet vet vi inte vad kontot var värt
+  if (!harVarde(konto)) return v; // värdet är inte ifyllt ännu
   for (const a of stangda(data.affarer)) if (affarKonto(a, data) === konto.id && a.datum > basDatum && a.datum <= datum) v += netto(a);
+  for (const u of utdelningarFor(data, konto.id)) if (u.datum > basDatum && u.datum <= datum) v += Number(u.belopp) || 0;
   return v;
 }
 
@@ -165,18 +204,19 @@ export function kontoUtveckling(konto, data, datum = idag()) {
   const tx = [...(konto.transaktioner || [])].sort((a, b) => a.datum.localeCompare(b.datum));
   const start = varden[0] ? { datum: varden[0].datum, varde: Number(varden[0].varde) } : tx[0] ? { datum: '0000-00-00', varde: 0 } : null;
   const varde = kontoVarde(konto, data, datum);
+  if (konto.typ === 'kassa') return { varde, insatt: varde, avkastning: 0, proc: null, sedan: varden[0]?.datum || null };
   if (!start) return { varde, insatt: 0, avkastning: 0, proc: null, sedan: null };
+  if (varden[0] && datum < varden[0].datum) return { varde: 0, insatt: 0, avkastning: 0, proc: null, sedan: null };
   let insatt = start.varde;
   for (const t of tx) if (t.datum > start.datum && t.datum <= datum) insatt += Number(t.belopp) || 0;
   const avkastning = varde - insatt;
   return { varde, insatt, avkastning, proc: insatt > 0 ? (100 * avkastning) / insatt : null, sedan: varden[0]?.datum || tx[0]?.datum };
 }
 
+// Förmögenhetskurvan börjar när det första kontovärdet är inlagt.
 export function forstaDatum(data) {
-  const datum = [
-    ...(data.konton || []).flatMap((k) => [...(k.varden || []).map((v) => v.datum), ...(k.transaktioner || []).map((t) => t.datum)]),
-    ...stangda(data.affarer).map((a) => a.datum),
-  ].filter(Boolean).sort();
+  const datum = (data.konton || []).flatMap((k) => [...(k.varden || []).map((v) => v.datum), ...(harVarde(k) ? [] : (k.transaktioner || []).map((t) => t.datum))])
+    .filter(Boolean).sort();
   return datum[0] || null;
 }
 
@@ -265,6 +305,36 @@ export function tradingPerManad(affarer, manader) {
     const l = lista.filter((a) => manadNyckel(a.datum) === m);
     return { manad: m, summa: l.reduce((s, a) => s + netto(a), 0), antal: l.length };
   });
+}
+
+// Vad har gett pengar: realiserat resultat och utdelningar per tillgång, valfritt för ett konto.
+export function intjaning(data, { kontoId = null, fran = '0000-00-00' } = {}) {
+  const grupper = new Map();
+  const hamta = (namn) => {
+    if (!grupper.has(namn)) grupper.set(namn, { tillgang: namn, resultat: 0, utdelning: 0, antal: 0, vinster: 0, instrument: new Set(), konton: new Set(), oppetInsats: 0 });
+    return grupper.get(namn);
+  };
+  for (const a of data.affarer || []) {
+    const k = affarKonto(a, data);
+    if (kontoId && k !== kontoId) continue;
+    const g = hamta(tillgang(a.instrument));
+    g.instrument.add(a.instrument); if (k) g.konton.add(k);
+    if (a.oppen) { g.oppetInsats += Number(a.insats) || 0; continue; }
+    if (a.resultat == null || !a.datum || a.datum < fran) continue;
+    const n = netto(a);
+    g.resultat += n; g.antal++; if (n > 0) g.vinster++;
+  }
+  for (const u of data.utdelningar || []) {
+    if (kontoId && u.kontoId !== kontoId) continue;
+    if (u.datum < fran) continue;
+    const g = hamta(u.typ === 'ranta' ? 'Ränta på kontot' : tillgang(u.instrument));
+    g.utdelning += Number(u.belopp) || 0; if (u.kontoId) g.konton.add(u.kontoId);
+  }
+  const lista = [...grupper.values()].map((g) => ({ ...g, instrument: [...g.instrument], konton: [...g.konton], summa: g.resultat + g.utdelning }))
+    .filter((g) => g.antal || g.utdelning || g.oppetInsats)
+    .sort((a, b) => b.summa - a.summa);
+  const summa = (f) => lista.reduce((s, g) => s + f(g), 0);
+  return { lista, resultat: summa((g) => g.resultat), utdelning: summa((g) => g.utdelning), summa: summa((g) => g.summa), oppetInsats: summa((g) => g.oppetInsats) };
 }
 
 export function tradingPerInstrument(affarer) {
@@ -376,7 +446,7 @@ export function prognos(data, antal = 12, dag = idag()) {
 
 // ---------- Registrerade transaktioner (det du faktiskt har spenderat och fått in) ----------
 export function faktisktForManad(data, manad) {
-  const lista = (data.transaktioner || []).filter((t) => manadNyckel(t.datum) === manad);
+  const lista = (data.transaktioner || []).filter((t) => manadNyckel(t.datum) === manad && !arOverforing(t));
   const utg = lista.filter((t) => t.belopp < 0);
   const ink = lista.filter((t) => t.belopp > 0);
   const perKategori = {};
@@ -422,12 +492,14 @@ export function manadsutrymme(data, dag = idag()) {
   const dagar = dagarIManad(manad);
   const dagNr = Number(dag.slice(8, 10));
   const dagarKvar = dagar - dagNr + 1;
-  const disponibelt = plan.inkomster - plan.sparande - plan.avsattningar;
+  // Utan planerade inkomster används det du har registrerat in den här månaden.
+  const disponibelt = (plan.inkomster || fakt.inkomster) - plan.sparande - plan.avsattningar;
   const registrerar = fakt.antal > 0;
   const spenderat = registrerar ? fakt.utgifter : null;
   const kvar = registrerar ? disponibelt - fakt.utgifter : plan.kvar;
   return {
     manad, lage: registrerar ? 'faktiskt' : 'plan', disponibelt, spenderat, kvar,
+    inkomster: plan.inkomster || fakt.inkomster, inkomsterRegistrerade: !plan.inkomster && fakt.inkomster > 0,
     perDag: kvar / dagarKvar, dagarKvar, dagNr, dagar,
     andelTid: dagNr / dagar, andelSpenderat: registrerar && disponibelt > 0 ? fakt.utgifter / disponibelt : null,
     plan,
@@ -498,7 +570,7 @@ export function nastaMilstolpe(varde, manadsspar, arsProc, dag = idag()) {
 export const STANDARDINSTALLNINGAR = { bufferManader: 3, sparkvotMal: 15, hogriskMax: 10, langsiktigAvkastning: 7 };
 
 export function fordelning(data, dag = idag()) {
-  const per = { buffert: 0, langsiktigt: 0, trading: 0, pension: 0, annat: 0 };
+  const per = { kassa: 0, buffert: 0, langsiktigt: 0, trading: 0, pension: 0, annat: 0 };
   for (const k of data.konton || []) per[k.typ in per ? k.typ : 'annat'] += Math.max(0, kontoVarde(k, data, dag));
   const totalt = Object.values(per).reduce((s, v) => s + v, 0);
   const investerat = per.langsiktigt + per.trading;
@@ -623,10 +695,10 @@ export function tips(data, inst = STANDARDINSTALLNINGAR, dag = idag()) {
     }
   }
   // Trading
-  const st = tradingStatistik(data.affarer);
+  const st = tradingStatistik(tradingAffarer(data));
   const tk = tradingkonto(data);
   if (st.antal >= 10) {
-    const senaste = tradingStatistik(stangda(data.affarer).sort((a, b) => a.datum.localeCompare(b.datum)).slice(-20));
+    const senaste = tradingStatistik(stangda(tradingAffarer(data)).sort((a, b) => a.datum.localeCompare(b.datum)).slice(-20));
     if (senaste.forvantat < 0) {
       ut.push({ id: 'trading-snitt', niva: 'tips', rubrik: 'Tradingen går minus på sistone', text: `De senaste ${senaste.antal} affärerna har i snitt gett ${kr(senaste.forvantat)}. Titta på vilka instrument och vilken riktning som drar ner – se statistiken under Trading.` });
     }

@@ -10,7 +10,7 @@ const NYCKEL_LOSEN = 'guldbot.ekonomi.losen';
 const ITERATIONER = 250000;
 
 export function tomEkonomi() {
-  return { version: 2, uppdaterad: null, konton: [], affarer: [], poster: [], transaktioner: [], regler: [], mal: [], installningar: {} };
+  return { version: 2, uppdaterad: null, konton: [], affarer: [], utdelningar: [], poster: [], transaktioner: [], regler: [], mal: [], installningar: {} };
 }
 
 export const nyttId = (prefix = 'x') => `${prefix}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -24,6 +24,7 @@ export function normalisera(d) {
     ...t, ...d,
     konton: Array.isArray(d.konton) ? d.konton.map((k) => ({ varden: [], transaktioner: [], ...k })) : [],
     affarer: Array.isArray(d.affarer) ? d.affarer : [],
+    utdelningar: Array.isArray(d.utdelningar) ? d.utdelningar : [],
     poster: Array.isArray(d.poster) ? d.poster : [],
     transaktioner: Array.isArray(d.transaktioner) ? d.transaktioner : [],
     regler: Array.isArray(d.regler) ? d.regler : [],
@@ -38,6 +39,9 @@ export function normalisera(d) {
   }
   delete ut.budget;
   delete ut.utgifter;
+  // Bytta kategorinamn.
+  const byt = { 'Hälsa och träning': 'Sport och träning' };
+  for (const x of [...ut.transaktioner, ...ut.poster, ...ut.regler]) if (byt[x.kategori]) x.kategori = byt[x.kategori];
   ut.version = 2;
   return ut;
 }

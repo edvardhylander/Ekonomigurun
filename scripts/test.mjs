@@ -195,9 +195,46 @@ const tp = E.tips(ek, {}, '2026-11-26');
 kontroll(tp.some((x) => x.id === 'hogrisk' && x.niva === 'varning') && tp.some((x) => x.id === 'buffert') && tp[0].niva === 'varning', 'tips sorteras med varningar först');
 kontroll(E.formogenhetsserie(ek, '2026-11-26').at(-1).varde === 114730, 'förmögenhetsserien slutar på dagens värde');
 
+// Två ISK, lönekonto, överföringar och vad som har gett pengar
+{
+  const d = normalisera({
+    konton: [
+      { id: 'kassa', namn: 'Lönekonto', typ: 'kassa', varden: [{ datum: '2026-10-31', varde: 5000 }] },
+      { id: 'lang', namn: 'ISK långsiktigt', typ: 'langsiktigt', varden: [{ datum: '2026-11-01', varde: 30000 }] },
+      { id: 'trade', namn: 'ISK daytrading', typ: 'trading', varden: [] },
+    ],
+    affarer: [
+      { id: 'a', instrument: 'TURBO L GULD AVA 540', insats: 1000, resultat: 200, datum: '2026-11-28', kontoId: 'trade', riktning: 1 },
+      { id: 'b', instrument: 'TURBO L GULD AVA 526', insats: 1000, resultat: -500, datum: '2026-11-10', kontoId: 'lang', riktning: 1 },
+      { id: 'c', instrument: 'Investor B', insats: 3000, resultat: 900, datum: '2026-11-19', kontoId: 'lang' },
+      { id: 'd', instrument: 'MINI L NVDA LEV8', insats: 4000, kopDatum: '2026-11-17', kontoId: 'lang', oppen: true, resultat: null, datum: null },
+    ],
+    utdelningar: [{ id: 'u', datum: '2026-11-11', kontoId: 'lang', instrument: 'Investor B', belopp: 30, typ: 'utdelning' }],
+    transaktioner: [
+      { id: 't1', datum: '2026-11-05', belopp: -300, text: 'ICA', kategori: 'Mat och dagligvaror' },
+      { id: 't2', datum: '2026-11-12', belopp: -10000, text: 'Avanza', kategori: 'Överföringar' },
+      { id: 't3', datum: '2026-11-25', belopp: 12000, text: 'LÖN', kategori: 'Lön' },
+    ],
+  });
+  kontroll(E.tradingAffarer(d).map((a) => a.id).join() === 'a', 'Trading-fliken visar bara tradingkontots affärer');
+  kontroll(E.kontoVarde(d.konton[0], d, '2026-11-30') === 5000 - 300 - 10000 + 12000, 'lönekontot följer inkomster, utgifter och överföringar');
+  kontroll(E.kontoUtveckling(d.konton[0], d, '2026-11-30').avkastning === 0, 'lönekontot har ingen avkastning');
+  kontroll(E.kontoVarde(d.konton[1], d, '2026-11-30') === 30000 - 500 + 900 + 30, 'långsiktiga kontot får sålda innehav och utdelningar efter värdet');
+  kontroll(!E.harVarde(d.konton[2]) && E.kontoVarde(d.konton[2], d) === 0, 'konto utan inlagt värde visar 0 tills det fylls i');
+  const f = E.faktisktForManad(d, '2026-11');
+  kontroll(f.utgifter === 300 && f.inkomster === 12000, 'överföringar räknas varken som utgift eller inkomst');
+  const ij = E.intjaning(d);
+  kontroll(ij.lista[0].tillgang === 'Investor B' && ij.lista[0].summa === 930 && ij.lista.find((g) => g.tillgang === 'Guld – lång').summa === -300 && ij.oppetInsats === 4000, 'vad har gett pengar, per tillgång');
+  kontroll(E.intjaning(d, { kontoId: 'trade' }).summa === 200, 'vad har gett pengar, per konto');
+  kontroll(E.tillgang('TURBO S GULD AVA 1166') === 'Guld – kort' && E.tillgang('MINI L NVDA LEV8') === 'Nvidia – lång', 'turbos och minis grupperas efter vad de följer');
+  kontroll(E.gissaKategori('Överf Mobil', -4000) === 'Överföringar' && E.gissaKategori('Avanza', 21157) === 'Överföringar', 'överföringar känns igen');
+  kontroll(E.gissaKategori('HEDSTRÖM,KARL', -150) === 'Swish till vänner' && E.gissaKategori('ANDERSSON, ANNA', 200) === 'Swish och återbetalningar', 'swish till och från personer känns igen');
+  kontroll(normalisera({ transaktioner: [{ id: 'x', kategori: 'Hälsa och träning', belopp: -1, datum: '2026-01-01' }] }).transaktioner[0].kategori === 'Sport och träning', 'gamla kategorinamn byts');
+}
+
 // 12. Ekonomi: kryptering
 const kuvert = await kryptera(ek, 'en lång lösenfras');
-kontroll(!JSON.stringify(kuvert).includes('ISK') && kuvert.format === 'guldbot-ekonomi', 'krypterad fil innehåller inga läsbara uppgifter');
+kontroll(!JSON.stringify(kuvert).includes('"namn"') && !JSON.stringify(kuvert).includes('Försäkring') && kuvert.format === 'guldbot-ekonomi', 'krypterad fil innehåller inga läsbara uppgifter');
 kontroll((await dekryptera(kuvert, 'en lång lösenfras')).konton.length === 3, 'rätt lösenfras dekrypterar');
 let felLosen = false;
 try { await dekryptera(kuvert, 'fel fras'); } catch { felLosen = true; }
